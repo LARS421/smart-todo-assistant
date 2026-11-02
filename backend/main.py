@@ -2,6 +2,8 @@
 from fastapi import FastAPI
 from database.connection import Base, engine
 from routers.task import router as task_router
+from routers.schedule import router as schedule_router
+from routers.time_slot import router as time_slot_router
 import models
 
 Base.metadata.create_all(bind=engine)
@@ -13,6 +15,8 @@ app = FastAPI(
 )
 
 app.include_router(task_router)
+app.include_router(schedule_router)
+app.include_router(time_slot_router)
 
 @app.get("/")
 def read_root():

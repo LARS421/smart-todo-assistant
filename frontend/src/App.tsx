@@ -1,5 +1,10 @@
 
 import { useEffect, useState } from 'react'
+import FullCalendar from '@fullcalendar/react'
+import dayGridPlugin from '@fullcalendar/daygrid'
+import timeGridPlugin from '@fullcalendar/timegrid'
+import interactionPlugin from '@fullcalendar/interaction'
+import type { EventClickArg } from '@fullcalendar/core'
 import './App.css'
 
 interface Task {
@@ -11,22 +16,42 @@ interface Task {
   due_date: string | null
 }
 
+interface TimeSlot {
+  id: number;
+  user_id: number;
+  start_time: string;
+  end_time: string;
+}
+
+interface Schedule {
+  id: number
+  task_id: number
+  start_time: string
+  end_time: string
+  status: string
+  created_at: string
+}
+
 function App() {
   const [tasks, setTasks] = useState<Task[]>([])
+  const [schedules, setSchedules] = useState<Schedule[]>([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
 
-  // 表单数据
+  // 任务表单
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [priority, setPriority] = useState('medium')
   const [dueDate, setDueDate] = useState('')
 
-  // 当前正在编辑的任务 ID
-  // null 表示当前是新增模式
+  // 当前编辑的任务 ID
   const [editingTaskId, setEditingTaskId] = useState<number | null>(null)
+
+  const [timeSlots, setTimeSlots] = useState<TimeSlot[]>([]);
+  const [slotStart, setSlotStart] = useState('');
+  const [slotEnd, setSlotEnd] = useState('');
 
   // 获取任务列表
   async function loadTasks() {
@@ -42,32 +67,139 @@ function App() {
       setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : '获取任务失败')
-    } finally {
-      setLoading(false)
     }
   }
 
-  // 页面首次加载时获取任务
+  // 获取日程列表
+  async function loadSchedules() {
+    try {
+      const response = await fetch('/api/schedules/?user_id=1')
+
+      if (!response.ok) {
+        throw new Error('获取日程列表失败')
+      }
+
+      const data: Schedule[] = await response.json()
+      setSchedules(data)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '获取日程失败')
+    }
+  }
+
+  // 新增空闲时间
+  async function handleAddTimeSlot(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    if (!slotStart || !slotEnd) {
+      setError('请选择空闲时间的开始和结束时间');
+      return;
+    }
+
+    if (new Date(slotStart) >= new Date(slotEnd)) {
+      setError('结束时间必须晚于开始时间');
+      return;
+    }
+
+    try {
+      const response = await fetch('/api/time-slots/?user_id=1', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          start_time: slotStart,
+          end_time: slotEnd,
+        }),
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.detail || '添加空闲时间失败');
+      }
+
+      setSlotStart('');
+      setSlotEnd('');
+      setMessage('空闲时间添加成功！');
+      setError('');
+
+      await loadTimeSlots();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '添加空闲时间失败');
+    } 
+  }
+
+  // 获取空闲时间列表
+  async function loadTimeSlots() {
+    try {
+      const response = await fetch('/api/time-slots/?user_id=1');
+
+      if (!response.ok) {
+        throw new Error('获取空闲时间失败');
+      }
+
+      const data: TimeSlot[] = await response.json();
+      setTimeSlots(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '获取空闲时间失败');
+    }
+  }
+
+  // 删除空闲时间
+  async function handleDeleteTimeSlot(id: number) {
+    try {
+      const response = await fetch(`/api/time-slots/${id}?user_id=1`, {
+        method: 'DELETE',
+      });
+
+      if (!response.ok) {
+        throw new Error('删除空闲时间失败');
+      }
+
+      setMessage('空闲时间删除成功！');
+      setError('');
+      await loadTimeSlots();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '删除空闲时间失败');
+    }
+  }
+
+  // 页面首次加载时获取任务、日程和空闲时间
   useEffect(() => {
     let ignore = false
 
-    async function fetchTasks() {
+    async function fetchInitialData() {
       try {
-        const response = await fetch('/api/tasks/?user_id=1')
+        const [
+          taskResponse,
+          scheduleResponse,
+          timeSlotResponse,
+        ] = await Promise.all([
+          fetch('/api/tasks/?user_id=1'),
+          fetch('/api/schedules/?user_id=1'),
+          fetch('/api/time-slots/?user_id=1'),
+        ])
 
-        if (!response.ok) {
-          throw new Error('获取任务列表失败')
+        if (
+          !taskResponse.ok ||
+          !scheduleResponse.ok ||
+          !timeSlotResponse.ok
+        ) {
+          throw new Error('获取任务、日程或空闲时间失败')
         }
 
-        const data: Task[] = await response.json()
+        const taskData: Task[] = await taskResponse.json()
+        const scheduleData: Schedule[] = await scheduleResponse.json()
+        const timeSlotData: TimeSlot[] = await timeSlotResponse.json()
 
         if (!ignore) {
-          setTasks(data)
+          setTasks(taskData)
+          setSchedules(scheduleData)
+          setTimeSlots(timeSlotData)
           setError('')
         }
       } catch (err) {
         if (!ignore) {
-          setError(err instanceof Error ? err.message : '获取任务失败')
+          setError(err instanceof Error ? err.message : '加载数据失败')
         }
       } finally {
         if (!ignore) {
@@ -76,12 +208,48 @@ function App() {
       }
     }
 
-    fetchTasks()
+    void fetchInitialData()
 
     return () => {
       ignore = true
     }
   }, [])
+
+  // 将后端日程转换成 FullCalendar 事件
+  const calendarEvents = schedules.map((schedule) => {
+    const task = tasks.find((item) => item.id === schedule.task_id)
+
+    return {
+      id: String(schedule.id),
+      title: task ? task.title : `任务 ${schedule.task_id}`,
+      start: schedule.start_time,
+      end: schedule.end_time,
+      backgroundColor: '#3788d8',
+      borderColor: '#3788d8',
+      extendedProps: {
+        taskId: schedule.task_id,
+        status: schedule.status,
+        description: task?.description || '暂无任务描述',
+        priority: task?.priority || '未知',
+      },
+    }
+  })
+
+  // 点击日历事件，查看详情
+  function handleEventClick(info: EventClickArg) {
+    const event = info.event
+    const props = event.extendedProps
+
+    window.alert(
+      `任务：${event.title}\n` +
+      `任务 ID：${props.taskId}\n` +
+      `开始时间：${event.start?.toLocaleString() || ''}\n` +
+      `结束时间：${event.end?.toLocaleString() || ''}\n` +
+      `优先级：${props.priority}\n` +
+      `状态：${props.status}\n` +
+      `描述：${props.description}`
+    )
+  }
 
   // 点击编辑按钮，将任务信息填入表单
   function handleEdit(task: Task) {
@@ -169,7 +337,6 @@ function App() {
 
       const wasEditing = editingTaskId !== null
 
-      // 清空表单
       setTitle('')
       setDescription('')
       setPriority('medium')
@@ -180,7 +347,6 @@ function App() {
         wasEditing ? '任务修改成功！' : '任务创建成功！'
       )
 
-      // 重新获取任务列表
       await loadTasks()
     } catch (err) {
       setError(err instanceof Error ? err.message : '提交任务失败')
@@ -245,7 +411,9 @@ function App() {
       }
 
       setMessage('任务删除成功！')
+
       await loadTasks()
+      await loadSchedules()
     } catch (err) {
       setError(err instanceof Error ? err.message : '删除任务失败')
     }
@@ -254,7 +422,7 @@ function App() {
   return (
     <main
       style={{
-        maxWidth: '800px',
+        maxWidth: '1100px',
         margin: '40px auto',
         padding: '24px',
         textAlign: 'left',
@@ -265,8 +433,117 @@ function App() {
       </h1>
 
       <p style={{ textAlign: 'center' }}>
-        我的任务
+        我的任务与日程
       </p>
+
+      {/* 日历展示 */}
+      <section
+        style={{
+          marginTop: '30px',
+          padding: '24px',
+          border: '1px solid #888',
+          borderRadius: '12px',
+        }}
+      >
+      {/* 空闲时间管理 */}
+<section
+  style={{
+    marginTop: '30px',
+    padding: '24px',
+    border: '1px solid #888',
+    borderRadius: '12px',
+  }}
+>
+  <h2>空闲时间管理</h2>
+
+  <form onSubmit={handleAddTimeSlot}>
+    <div style={{ marginBottom: '16px' }}>
+      <label>开始时间</label>
+      <input
+        type="datetime-local"
+        value={slotStart}
+        onChange={(e) => setSlotStart(e.target.value)}
+        required
+        style={{ display: 'block', padding: '10px', marginTop: '6px' }}
+      />
+    </div>
+
+    <div style={{ marginBottom: '16px' }}>
+      <label>结束时间</label>
+      <input
+        type="datetime-local"
+        value={slotEnd}
+        onChange={(e) => setSlotEnd(e.target.value)}
+        required
+        style={{ display: 'block', padding: '10px', marginTop: '6px' }}
+      />
+    </div>
+
+    <button type="submit">添加空闲时间</button>
+  </form>
+
+  <h3>已设置的空闲时间（{timeSlots.length}）</h3>
+
+  {timeSlots.length === 0 ? (
+    <p>暂时没有设置空闲时间。</p>
+  ) : (
+    timeSlots.map((slot) => (
+      <div
+        key={slot.id}
+        style={{
+          marginTop: '12px',
+          padding: '12px',
+          border: '1px solid #ccc',
+          borderRadius: '8px',
+        }}
+      >
+        <p>开始：{new Date(slot.start_time).toLocaleString()}</p>
+        <p>结束：{new Date(slot.end_time).toLocaleString()}</p>
+
+        <button
+          type="button"
+          onClick={() => handleDeleteTimeSlot(slot.id)}
+        >
+          删除
+        </button>
+      </div>
+    ))
+  )}
+</section>
+        <h2>日程日历</h2>
+
+        {loading ? (
+          <p>正在加载日程...</p>
+        ) : (
+          <FullCalendar
+            plugins={[
+              dayGridPlugin,
+              timeGridPlugin,
+              interactionPlugin,
+            ]}
+            initialView="dayGridMonth"
+            headerToolbar={{
+              left: 'prev,next today',
+              center: 'title',
+              right: 'dayGridMonth,timeGridWeek,timeGridDay',
+            }}
+            buttonText={{
+              today: '今天',
+              month: '月',
+              week: '周',
+              day: '日',
+            }}
+            locale="zh-cn"
+            height="auto"
+            events={calendarEvents}
+            eventClick={handleEventClick}
+            displayEventTime={true}
+            allDaySlot={false}
+            slotMinTime="06:00:00"
+            slotMaxTime="22:00:00"
+          />
+        )}
+      </section>
 
       {/* 新增任务或编辑任务表单 */}
       <section
