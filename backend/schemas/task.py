@@ -1,6 +1,9 @@
+
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from utils.time_utils import normalize_beijing_time
 
 
 class TaskBase(BaseModel):
@@ -33,6 +36,15 @@ class TaskBase(BaseModel):
         description="任务分类 ID"
     )
 
+    @model_validator(mode="after")
+    def normalize_due_date(self):
+        """将截止时间统一转换为北京时间"""
+
+        if self.due_date is not None:
+            self.due_date = normalize_beijing_time(self.due_date)
+
+        return self
+
 
 class TaskCreate(TaskBase):
     """创建任务时使用的数据模型"""
@@ -61,6 +73,15 @@ class TaskUpdate(BaseModel):
     due_date: datetime | None = None
 
     category_id: int | None = None
+
+    @model_validator(mode="after")
+    def normalize_due_date(self):
+        """更新截止时间时统一转换为北京时间"""
+
+        if self.due_date is not None:
+            self.due_date = normalize_beijing_time(self.due_date)
+
+        return self
 
 
 class TaskResponse(TaskBase):

@@ -1,3 +1,6 @@
+
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -5,12 +8,21 @@ from database.connection import get_db
 from models.task import Task
 from models.user import User
 from schemas.task import TaskCreate, TaskUpdate, TaskResponse
+from utils.time_utils import normalize_beijing_time
 
 
 router = APIRouter(
     prefix="/tasks",
     tags=["任务管理"]
 )
+
+
+# 转换为数据库使用的无时区北京时间
+def to_db_beijing_time(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+
+    return normalize_beijing_time(value).replace(tzinfo=None)
 
 
 # 创建任务
@@ -34,8 +46,17 @@ def create_task(
             detail="用户不存在"
         )
 
+    # 获取任务数据
+    task_values = task_data.model_dump()
+
+    # 截止时间统一转换为北京时间
+    if task_values.get("due_date") is not None:
+        task_values["due_date"] = to_db_beijing_time(
+            task_values["due_date"]
+        )
+
     # 创建任务
-    new_task = Task(**task_data.model_dump())
+    new_task = Task(**task_values)
 
     db.add(new_task)
     db.commit()
@@ -98,6 +119,12 @@ def update_task(
         )
 
     update_data = task_data.model_dump(exclude_unset=True)
+
+    # 截止时间统一转换为北京时间
+    if "due_date" in update_data and update_data["due_date"] is not None:
+        update_data["due_date"] = to_db_beijing_time(
+            update_data["due_date"]
+        )
 
     for key, value in update_data.items():
         setattr(task, key, value)

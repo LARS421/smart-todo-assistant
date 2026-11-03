@@ -15,12 +15,19 @@ from schemas.schedule import (
     AutoScheduleResponse,
 )
 from models.time_slot import TimeSlot
+from utils.time_utils import normalize_beijing_time
 
 router = APIRouter(
     prefix="/schedules",
     tags=["日程管理"]
 )
 
+# 将时间统一转换为数据库使用的北京时间格式
+def to_db_beijing_time(value: datetime) -> datetime:
+    if value is None:
+        return None
+
+    return normalize_beijing_time(value).replace(tzinfo=None)
 
 # 检查任务是否属于当前用户
 def check_task_owner(task_id: int, user_id: int, db: Session):
@@ -46,6 +53,9 @@ def check_schedule_conflict(
     db: Session,
     exclude_schedule_id: int | None = None
 ):
+    start_time = to_db_beijing_time(start_time)
+    end_time = to_db_beijing_time(end_time)
+
     query = db.query(Schedule).join(
         Task,
         Schedule.task_id == Task.id
@@ -89,10 +99,19 @@ def create_schedule(
         db
     )
 
+    start_time = to_db_beijing_time(schedule_data.start_time)
+    end_time = to_db_beijing_time(schedule_data.end_time)
+
+    if start_time >= end_time:
+        raise HTTPException(
+            status_code=400,
+            detail="日程结束时间必须晚于开始时间"
+        )
+
     schedule = Schedule(
         task_id=schedule_data.task_id,
-        start_time=schedule_data.start_time,
-        end_time=schedule_data.end_time,
+        start_time=start_time,
+        end_time=end_time,
         status="scheduled"
     )
 
@@ -168,6 +187,16 @@ def update_schedule(
         )
 
     update_data = schedule_data.model_dump(exclude_unset=True)
+    # 将传入的时间统一转换为北京时间
+    if "start_time" in update_data and update_data["start_time"] is not None:
+        update_data["start_time"] = to_db_beijing_time(
+            update_data["start_time"]
+        )
+
+    if "end_time" in update_data and update_data["end_time"] is not None:
+        update_data["end_time"] = to_db_beijing_time(
+            update_data["end_time"]
+        )
 
     # 确定修改后的任务 ID
     new_task_id = update_data.get(
@@ -267,12 +296,12 @@ def auto_generate_schedules(
     user_id = request.user_id
     duration = request.duration_minutes
 
-    # 统一处理 SQLite 返回的时间：
-    # SQLite 可能会去掉时区信息，因此比较前统一转为无时区时间
+    # 统一将数据库中的时间转换为北京时间
     def normalize_time(value):
-        if value.tzinfo is not None:
-            return value.replace(tzinfo=None)
-        return value
+        if value is None:
+            return None
+
+        return to_db_beijing_time(value)
 
     # 1. 查询用户尚未完成的任务
     tasks = db.query(Task).filter(

@@ -1,4 +1,6 @@
 
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -9,6 +11,7 @@ from schemas.time_slot import (
     TimeSlotUpdate,
     TimeSlotResponse,
 )
+from utils.time_utils import normalize_beijing_time
 
 router = APIRouter(
     prefix="/time-slots",
@@ -16,14 +19,23 @@ router = APIRouter(
 )
 
 
+# 将时间统一转换为北京时间，并转成数据库使用的无时区格式
+def to_db_beijing_time(value: datetime) -> datetime:
+    return normalize_beijing_time(value).replace(tzinfo=None)
+
+
 # 检查空闲时间是否与已有时间段重叠
 def check_time_slot_conflict(
     user_id: int,
-    start_time,
-    end_time,
+    start_time: datetime,
+    end_time: datetime,
     db: Session,
     exclude_slot_id: int | None = None
 ):
+    # 数据库中保存的是不带时区信息的北京时间
+    start_time = to_db_beijing_time(start_time)
+    end_time = to_db_beijing_time(end_time)
+
     query = db.query(TimeSlot).filter(
         TimeSlot.user_id == user_id,
         TimeSlot.start_time < end_time,
@@ -52,17 +64,26 @@ def create_time_slot(
     slot_data: TimeSlotCreate,
     db: Session = Depends(get_db)
 ):
+    start_time = to_db_beijing_time(slot_data.start_time)
+    end_time = to_db_beijing_time(slot_data.end_time)
+
+    if start_time >= end_time:
+        raise HTTPException(
+            status_code=400,
+            detail="结束时间必须晚于开始时间"
+        )
+
     check_time_slot_conflict(
         user_id,
-        slot_data.start_time,
-        slot_data.end_time,
+        start_time,
+        end_time,
         db
     )
 
     time_slot = TimeSlot(
         user_id=user_id,
-        start_time=slot_data.start_time,
-        end_time=slot_data.end_time
+        start_time=start_time,
+        end_time=end_time
     )
 
     db.add(time_slot)
@@ -126,6 +147,17 @@ def update_time_slot(
         )
 
     update_data = slot_data.model_dump(exclude_unset=True)
+
+    # 先统一转换为数据库使用的北京时间格式
+    if "start_time" in update_data and update_data["start_time"] is not None:
+        update_data["start_time"] = to_db_beijing_time(
+            update_data["start_time"]
+        )
+
+    if "end_time" in update_data and update_data["end_time"] is not None:
+        update_data["end_time"] = to_db_beijing_time(
+            update_data["end_time"]
+        )
 
     new_start_time = update_data.get(
         "start_time",

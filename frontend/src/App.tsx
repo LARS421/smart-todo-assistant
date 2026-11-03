@@ -4,8 +4,83 @@ import FullCalendar from '@fullcalendar/react'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
 import interactionPlugin from '@fullcalendar/interaction'
+import luxonPlugin from '@fullcalendar/luxon3'
 import type { EventClickArg } from '@fullcalendar/core'
+import { DateTime } from 'luxon'
 import './App.css'
+
+// 系统统一使用北京时间
+const BEIJING_ZONE = 'Asia/Shanghai'
+
+// 将后端时间解析为北京时间
+function parseBeijingTime(value: string): DateTime {
+  // 如果时间没有时区标记，按照北京时间解释
+  const hasTimezone = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value)
+
+  const normalizedValue = hasTimezone
+    ? value
+    : `${value}+08:00`
+
+  return DateTime.fromISO(normalizedValue, {
+    setZone: true,
+  }).setZone(BEIJING_ZONE)
+}
+
+// 将时间转换为 datetime-local 输入框需要的格式
+function toBeijingInput(value: string): string {
+  const dateTime = parseBeijingTime(value)
+
+  if (!dateTime.isValid) {
+    return ''
+  }
+
+  return dateTime.toFormat("yyyy-MM-dd'T'HH:mm")
+}
+
+// 将 datetime-local 输入框的时间转换为带 +08:00 的 ISO 时间
+function fromBeijingInput(value: string): string | null {
+  if (!value) {
+    return null
+  }
+
+  const dateTime = DateTime.fromFormat(
+    value,
+    "yyyy-MM-dd'T'HH:mm",
+    {
+      zone: BEIJING_ZONE,
+    }
+  )
+
+  if (!dateTime.isValid) {
+    throw new Error('请输入有效的北京时间')
+  }
+
+  return dateTime.toISO({
+    suppressMilliseconds: true,
+  })
+}
+
+// 按北京时间显示日期和时间
+function formatBeijingTime(value: string): string {
+  const dateTime = parseBeijingTime(value)
+
+  if (!dateTime.isValid) {
+    return '时间格式错误'
+  }
+
+  return dateTime.toFormat('yyyy-MM-dd HH:mm')
+}
+
+// 格式化 FullCalendar 返回的 Date 对象
+function formatCalendarTime(value: Date | null): string {
+  if (!value) {
+    return ''
+  }
+
+  return DateTime.fromJSDate(value)
+    .setZone(BEIJING_ZONE)
+    .toFormat('yyyy-MM-dd HH:mm')
+}
 
 interface Task {
   id: number
@@ -37,6 +112,7 @@ function App() {
   const [schedules, setSchedules] = useState<Schedule[]>([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [autoScheduling, setAutoScheduling] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
 
@@ -86,6 +162,47 @@ function App() {
     }
   }
 
+  // 一键自动排程
+  async function handleAutoSchedule() {
+    setAutoScheduling(true)
+    setError('')
+    setMessage('')
+
+    try {
+      const response = await fetch('/api/schedules/auto-generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          user_id: 1,
+          duration_minutes: 60,
+        }),
+      })
+
+      if (!response.ok) {
+        const data = await response.json()
+        throw new Error(
+          typeof data.detail === 'string'
+            ? data.detail
+            : '自动排程失败'
+        )
+      }
+
+      const data = await response.json()
+
+      await loadSchedules()
+
+      setMessage(data.message || '自动排程完成！')
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : '自动排程失败'
+      )
+    } finally {
+      setAutoScheduling(false)
+    }
+  }
+
   // 新增空闲时间
   async function handleAddTimeSlot(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -95,7 +212,19 @@ function App() {
       return;
     }
 
-    if (new Date(slotStart) >= new Date(slotEnd)) {
+    const start = DateTime.fromFormat(
+      slotStart,
+      "yyyy-MM-dd'T'HH:mm",
+      { zone: BEIJING_ZONE }
+    )
+
+    const end = DateTime.fromFormat(
+      slotEnd,
+      "yyyy-MM-dd'T'HH:mm",
+      { zone: BEIJING_ZONE }
+    )
+
+    if (!start.isValid || !end.isValid || start >= end) {
       setError('结束时间必须晚于开始时间');
       return;
     }
@@ -107,8 +236,8 @@ function App() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          start_time: slotStart,
-          end_time: slotEnd,
+          start_time: fromBeijingInput(slotStart),
+          end_time: fromBeijingInput(slotEnd),
         }),
       });
 
@@ -243,8 +372,8 @@ function App() {
     window.alert(
       `任务：${event.title}\n` +
       `任务 ID：${props.taskId}\n` +
-      `开始时间：${event.start?.toLocaleString() || ''}\n` +
-      `结束时间：${event.end?.toLocaleString() || ''}\n` +
+      `开始时间：${formatCalendarTime(event.start)}\n` +
+      `结束时间：${formatCalendarTime(event.end)}\n` +
       `优先级：${props.priority}\n` +
       `状态：${props.status}\n` +
       `描述：${props.description}`
@@ -259,11 +388,7 @@ function App() {
     setPriority(task.priority)
 
     if (task.due_date) {
-      const date = new Date(task.due_date)
-      const localDate = new Date(
-        date.getTime() - date.getTimezoneOffset() * 60000
-      )
-      setDueDate(localDate.toISOString().slice(0, 16))
+      setDueDate(toBeijingInput(task.due_date))
     } else {
       setDueDate('')
     }
@@ -306,9 +431,7 @@ function App() {
         title: title.trim(),
         description: description.trim() || null,
         priority,
-        due_date: dueDate
-          ? new Date(dueDate).toISOString()
-          : null,
+        due_date: fromBeijingInput(dueDate),
         ...(editingTaskId === null
           ? {
               category_id: null,
@@ -497,8 +620,8 @@ function App() {
           borderRadius: '8px',
         }}
       >
-        <p>开始：{new Date(slot.start_time).toLocaleString()}</p>
-        <p>结束：{new Date(slot.end_time).toLocaleString()}</p>
+        <p>开始：{formatBeijingTime(slot.start_time)}</p>
+        <p>结束：{formatBeijingTime(slot.end_time)}</p>
 
         <button
           type="button"
@@ -511,7 +634,15 @@ function App() {
   )}
 </section>
         <h2>日程日历</h2>
-
+<div style={{ marginBottom: '16px' }}>
+  <button
+    type="button"
+    onClick={handleAutoSchedule}
+    disabled={autoScheduling}
+  >
+    {autoScheduling ? '正在自动排程...' : '一键自动排程'}
+  </button>
+</div>
         {loading ? (
           <p>正在加载日程...</p>
         ) : (
@@ -520,7 +651,9 @@ function App() {
               dayGridPlugin,
               timeGridPlugin,
               interactionPlugin,
+              luxonPlugin,
             ]}
+            timeZone="Asia/Shanghai"
             initialView="dayGridMonth"
             headerToolbar={{
               left: 'prev,next today',
@@ -714,7 +847,7 @@ function App() {
             <p>
               截止时间：
               {task.due_date
-                ? new Date(task.due_date).toLocaleString()
+                ? formatBeijingTime(task.due_date)
                 : '未设置'}
             </p>
 
