@@ -49,6 +49,19 @@ class Notification(Base):
         nullable=True
     )
 
+    # 用户是否已读（区别于 status 的"发送状态"）
+    is_read: Mapped[bool] = mapped_column(
+    default=False,
+    nullable=False
+)
+
+    # 通知类型：due_soon（到期）、overdue（逾期）、system（系统）
+    notification_type: Mapped[str] = mapped_column(
+    String(20),
+    default="system",
+    nullable=False
+)
+
     # 创建时间
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react'
 import FullCalendar from '@fullcalendar/react'
 import dayGridPlugin from '@fullcalendar/daygrid'
@@ -14,69 +13,50 @@ const BEIJING_ZONE = 'Asia/Shanghai'
 
 // 将后端时间解析为北京时间
 function parseBeijingTime(value: string): DateTime {
-  // 如果时间没有时区标记，按照北京时间解释
   const hasTimezone = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value)
-
   const normalizedValue = hasTimezone
     ? value
     : `${value}+08:00`
-
   return DateTime.fromISO(normalizedValue, {
     setZone: true,
   }).setZone(BEIJING_ZONE)
 }
 
-// 将时间转换为 datetime-local 输入框需要的格式
 function toBeijingInput(value: string): string {
   const dateTime = parseBeijingTime(value)
-
   if (!dateTime.isValid) {
     return ''
   }
-
   return dateTime.toFormat("yyyy-MM-dd'T'HH:mm")
 }
 
-// 将 datetime-local 输入框的时间转换为带 +08:00 的 ISO 时间
 function fromBeijingInput(value: string): string | null {
   if (!value) {
     return null
   }
-
   const dateTime = DateTime.fromFormat(
     value,
     "yyyy-MM-dd'T'HH:mm",
-    {
-      zone: BEIJING_ZONE,
-    }
+    { zone: BEIJING_ZONE }
   )
-
   if (!dateTime.isValid) {
     throw new Error('请输入有效的北京时间')
   }
-
-  return dateTime.toISO({
-    suppressMilliseconds: true,
-  })
+  return dateTime.toISO({ suppressMilliseconds: true })
 }
 
-// 按北京时间显示日期和时间
 function formatBeijingTime(value: string): string {
   const dateTime = parseBeijingTime(value)
-
   if (!dateTime.isValid) {
     return '时间格式错误'
   }
-
   return dateTime.toFormat('yyyy-MM-dd HH:mm')
 }
 
-// 格式化 FullCalendar 返回的 Date 对象
 function formatCalendarTime(value: Date | null): string {
   if (!value) {
     return ''
   }
-
   return DateTime.fromJSDate(value)
     .setZone(BEIJING_ZONE)
     .toFormat('yyyy-MM-dd HH:mm')
@@ -107,6 +87,25 @@ interface Schedule {
   created_at: string
 }
 
+interface Reminder {
+  id: number
+  task_id: number
+  remind_at: string
+  reminder_type: string
+  status: string
+  overdue_reminded: boolean
+}
+
+interface Notification {
+  id: number
+  user_id: number
+  content: string
+  notification_type: string
+  is_read: boolean
+  sent_at: string | null
+  created_at: string
+}
+
 function App() {
   const [tasks, setTasks] = useState<Task[]>([])
   const [schedules, setSchedules] = useState<Schedule[]>([])
@@ -115,29 +114,108 @@ function App() {
   const [autoScheduling, setAutoScheduling] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [notifications, setNotifications] = useState<Notification[]>([])
+  const [unreadCount, setUnreadCount] = useState(0)
+  const [bellOpen, setBellOpen] = useState(false)
+  const [reminderTaskId, setReminderTaskId] = useState<number | null>(null)
+  const [reminderTime, setReminderTime] = useState('')
 
   // 任务表单
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [priority, setPriority] = useState('medium')
   const [dueDate, setDueDate] = useState('')
-
-  // 当前编辑的任务 ID
   const [editingTaskId, setEditingTaskId] = useState<number | null>(null)
 
   const [timeSlots, setTimeSlots] = useState<TimeSlot[]>([]);
   const [slotStart, setSlotStart] = useState('');
   const [slotEnd, setSlotEnd] = useState('');
 
+  // 拉未读数
+  async function loadUnreadCount() {
+    try {
+      const r = await fetch('/api/notifications/unread-count?user_id=1')
+      if (r.ok) {
+        const data = await r.json()
+        setUnreadCount(data.count)
+      }
+    } catch {
+      // 静默失败，不阻塞主流程
+    }
+  }
+
+  // 拉通知列表
+  async function loadNotifications() {
+    try {
+      const r = await fetch('/api/notifications/?user_id=1')
+      if (r.ok) {
+        const data: Notification[] = await r.json()
+        setNotifications(data)
+      }
+    } catch {
+      // 静默失败
+    }
+  }
+
+  // 给某个任务创建提醒
+  async function handleCreateReminder(taskId: number) {
+    if (!reminderTime) {
+      setError('请选择提醒时间')
+      return
+    }
+    try {
+      const r = await fetch('/api/reminders/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          task_id: taskId,
+          remind_at: fromBeijingInput(reminderTime),
+          reminder_type: 'system',
+        }),
+      })
+      if (r.ok) {
+        setMessage('提醒设置成功！')
+        setReminderTaskId(null)
+        setReminderTime('')
+        setError('')
+      } else {
+        const data = await r.json()
+        setError(data.detail || '设置提醒失败')
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '设置提醒失败')
+    }
+  }
+
+  // 标记单条已读
+  async function markRead(id: number) {
+    try {
+      await fetch(`/api/notifications/${id}/read`, { method: 'POST' })
+      await loadNotifications()
+      await loadUnreadCount()
+    } catch {
+      // 静默
+    }
+  }
+
+  // 全部已读
+  async function markAllRead() {
+    try {
+      await fetch('/api/notifications/read-all?user_id=1', { method: 'POST' })
+      await loadNotifications()
+      await loadUnreadCount()
+    } catch {
+      // 静默
+    }
+  }
+
   // 获取任务列表
   async function loadTasks() {
     try {
       const response = await fetch('/api/tasks/?user_id=1')
-
       if (!response.ok) {
         throw new Error('获取任务列表失败')
       }
-
       const data: Task[] = await response.json()
       setTasks(data)
       setError('')
@@ -150,11 +228,9 @@ function App() {
   async function loadSchedules() {
     try {
       const response = await fetch('/api/schedules/?user_id=1')
-
       if (!response.ok) {
         throw new Error('获取日程列表失败')
       }
-
       const data: Schedule[] = await response.json()
       setSchedules(data)
     } catch (err) {
@@ -167,37 +243,26 @@ function App() {
     setAutoScheduling(true)
     setError('')
     setMessage('')
-
     try {
       const response = await fetch('/api/schedules/auto-generate', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           user_id: 1,
           duration_minutes: 60,
         }),
       })
-
       if (!response.ok) {
         const data = await response.json()
         throw new Error(
-          typeof data.detail === 'string'
-            ? data.detail
-            : '自动排程失败'
+          typeof data.detail === 'string' ? data.detail : '自动排程失败'
         )
       }
-
       const data = await response.json()
-
       await loadSchedules()
-
       setMessage(data.message || '自动排程完成！')
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : '自动排程失败'
-      )
+      setError(err instanceof Error ? err.message : '自动排程失败')
     } finally {
       setAutoScheduling(false)
     }
@@ -206,66 +271,46 @@ function App() {
   // 新增空闲时间
   async function handleAddTimeSlot(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-
     if (!slotStart || !slotEnd) {
       setError('请选择空闲时间的开始和结束时间');
       return;
     }
-
-    const start = DateTime.fromFormat(
-      slotStart,
-      "yyyy-MM-dd'T'HH:mm",
-      { zone: BEIJING_ZONE }
-    )
-
-    const end = DateTime.fromFormat(
-      slotEnd,
-      "yyyy-MM-dd'T'HH:mm",
-      { zone: BEIJING_ZONE }
-    )
-
+    const start = DateTime.fromFormat(slotStart, "yyyy-MM-dd'T'HH:mm", { zone: BEIJING_ZONE })
+    const end = DateTime.fromFormat(slotEnd, "yyyy-MM-dd'T'HH:mm", { zone: BEIJING_ZONE })
     if (!start.isValid || !end.isValid || start >= end) {
       setError('结束时间必须晚于开始时间');
       return;
     }
-
     try {
       const response = await fetch('/api/time-slots/?user_id=1', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           start_time: fromBeijingInput(slotStart),
           end_time: fromBeijingInput(slotEnd),
         }),
       });
-
       if (!response.ok) {
         const data = await response.json();
         throw new Error(data.detail || '添加空闲时间失败');
       }
-
       setSlotStart('');
       setSlotEnd('');
       setMessage('空闲时间添加成功！');
       setError('');
-
       await loadTimeSlots();
     } catch (err) {
       setError(err instanceof Error ? err.message : '添加空闲时间失败');
-    } 
+    }
   }
 
   // 获取空闲时间列表
   async function loadTimeSlots() {
     try {
       const response = await fetch('/api/time-slots/?user_id=1');
-
       if (!response.ok) {
         throw new Error('获取空闲时间失败');
       }
-
       const data: TimeSlot[] = await response.json();
       setTimeSlots(data);
     } catch (err) {
@@ -279,11 +324,9 @@ function App() {
       const response = await fetch(`/api/time-slots/${id}?user_id=1`, {
         method: 'DELETE',
       });
-
       if (!response.ok) {
         throw new Error('删除空闲时间失败');
       }
-
       setMessage('空闲时间删除成功！');
       setError('');
       await loadTimeSlots();
@@ -298,28 +341,17 @@ function App() {
 
     async function fetchInitialData() {
       try {
-        const [
-          taskResponse,
-          scheduleResponse,
-          timeSlotResponse,
-        ] = await Promise.all([
+        const [taskResponse, scheduleResponse, timeSlotResponse] = await Promise.all([
           fetch('/api/tasks/?user_id=1'),
           fetch('/api/schedules/?user_id=1'),
           fetch('/api/time-slots/?user_id=1'),
         ])
-
-        if (
-          !taskResponse.ok ||
-          !scheduleResponse.ok ||
-          !timeSlotResponse.ok
-        ) {
+        if (!taskResponse.ok || !scheduleResponse.ok || !timeSlotResponse.ok) {
           throw new Error('获取任务、日程或空闲时间失败')
         }
-
         const taskData: Task[] = await taskResponse.json()
         const scheduleData: Schedule[] = await scheduleResponse.json()
         const timeSlotData: TimeSlot[] = await timeSlotResponse.json()
-
         if (!ignore) {
           setTasks(taskData)
           setSchedules(scheduleData)
@@ -338,16 +370,21 @@ function App() {
     }
 
     void fetchInitialData()
+    void loadUnreadCount()  // 进页面立即拉一次未读数
+
+    const timer = setInterval(() => {
+      void loadUnreadCount()
+    }, 15000)
 
     return () => {
       ignore = true
+      clearInterval(timer)
     }
   }, [])
 
   // 将后端日程转换成 FullCalendar 事件
   const calendarEvents = schedules.map((schedule) => {
     const task = tasks.find((item) => item.id === schedule.task_id)
-
     return {
       id: String(schedule.id),
       title: task ? task.title : `任务 ${schedule.task_id}`,
@@ -364,11 +401,9 @@ function App() {
     }
   })
 
-  // 点击日历事件，查看详情
   function handleEventClick(info: EventClickArg) {
     const event = info.event
     const props = event.extendedProps
-
     window.alert(
       `任务：${event.title}\n` +
       `任务 ID：${props.taskId}\n` +
@@ -380,29 +415,21 @@ function App() {
     )
   }
 
-  // 点击编辑按钮，将任务信息填入表单
   function handleEdit(task: Task) {
     setEditingTaskId(task.id)
     setTitle(task.title)
     setDescription(task.description || '')
     setPriority(task.priority)
-
     if (task.due_date) {
       setDueDate(toBeijingInput(task.due_date))
     } else {
       setDueDate('')
     }
-
     setError('')
     setMessage('')
-
-    window.scrollTo({
-      top: 0,
-      behavior: 'smooth',
-    })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  // 取消编辑
   function handleCancelEdit() {
     setEditingTaskId(null)
     setTitle('')
@@ -413,19 +440,15 @@ function App() {
     setMessage('')
   }
 
-  // 创建或修改任务
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
-
     if (!title.trim()) {
       setError('请输入任务标题')
       return
     }
-
     setSubmitting(true)
     setError('')
     setMessage('')
-
     try {
       const taskData = {
         title: title.trim(),
@@ -433,43 +456,30 @@ function App() {
         priority,
         due_date: fromBeijingInput(dueDate),
         ...(editingTaskId === null
-          ? {
-              category_id: null,
-              user_id: 1,
-            }
+          ? { category_id: null, user_id: 1 }
           : {}),
       }
-
       const response = await fetch(
         editingTaskId !== null
           ? `/api/tasks/${editingTaskId}?user_id=1`
           : '/api/tasks/',
         {
           method: editingTaskId !== null ? 'PUT' : 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(taskData),
         }
       )
-
       if (!response.ok) {
         const data = await response.json()
         throw new Error(data.detail || '提交任务失败')
       }
-
       const wasEditing = editingTaskId !== null
-
       setTitle('')
       setDescription('')
       setPriority('medium')
       setDueDate('')
       setEditingTaskId(null)
-
-      setMessage(
-        wasEditing ? '任务修改成功！' : '任务创建成功！'
-      )
-
+      setMessage(wasEditing ? '任务修改成功！' : '任务创建成功！')
       await loadTasks()
     } catch (err) {
       setError(err instanceof Error ? err.message : '提交任务失败')
@@ -478,63 +488,43 @@ function App() {
     }
   }
 
-  // 切换任务完成状态
   async function handleToggleComplete(task: Task) {
-    const newStatus =
-      task.status === 'completed' ? 'pending' : 'completed'
-
+    const newStatus = task.status === 'completed' ? 'pending' : 'completed'
     try {
       const response = await fetch(
         `/api/tasks/${task.id}?user_id=1`,
         {
           method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            status: newStatus,
-          }),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: newStatus }),
         }
       )
-
       if (!response.ok) {
         throw new Error('修改任务状态失败')
       }
-
       setMessage(
-        newStatus === 'completed'
-          ? '任务已完成！'
-          : '任务已恢复为待完成！'
+        newStatus === 'completed' ? '任务已完成！' : '任务已恢复为待完成！'
       )
-
       await loadTasks()
     } catch (err) {
       setError(err instanceof Error ? err.message : '修改任务状态失败')
     }
   }
 
-  // 删除任务
   async function handleDelete(taskId: number) {
     const confirmed = window.confirm('确定要删除这个任务吗？')
-
     if (!confirmed) {
       return
     }
-
     try {
       const response = await fetch(
         `/api/tasks/${taskId}?user_id=1`,
-        {
-          method: 'DELETE',
-        }
+        { method: 'DELETE' }
       )
-
       if (!response.ok) {
         throw new Error('删除任务失败')
       }
-
       setMessage('任务删除成功！')
-
       await loadTasks()
       await loadSchedules()
     } catch (err) {
@@ -551,15 +541,61 @@ function App() {
         textAlign: 'left',
       }}
     >
-      <h1 style={{ textAlign: 'center' }}>
-        智能待办与日程助手
-      </h1>
+      {/* 标题 + 通知铃铛 */}
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '16px', position: 'relative' }}>
+        <h1 style={{ margin: 0 }}>智能待办与日程助手</h1>
+        <button
+          onClick={() => { setBellOpen(!bellOpen); if (!bellOpen) loadNotifications() }}
+          style={{ position: 'relative', fontSize: '20px', background: 'none', border: 'none', cursor: 'pointer' }}
+        >
+          🔔
+          {unreadCount > 0 && (
+            <span style={{
+              position: 'absolute', top: '-4px', right: '-8px',
+              background: 'red', color: 'white', borderRadius: '50%',
+              padding: '2px 6px', fontSize: '12px',
+            }}>
+              {unreadCount}
+            </span>
+          )}
+        </button>
 
-      <p style={{ textAlign: 'center' }}>
-        我的任务与日程
-      </p>
+        {bellOpen && (
+          <div style={{
+            position: 'absolute', top: '40px', right: '0', width: '320px',
+            background: 'white', border: '1px solid #888', borderRadius: '8px',
+            padding: '12px', zIndex: 10, boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+              <strong>通知</strong>
+              <button onClick={markAllRead} style={{ fontSize: '12px' }}>全部已读</button>
+            </div>
+            {notifications.length === 0 ? (
+              <p>暂无通知</p>
+            ) : (
+              notifications.map(n => (
+                <div
+                  key={n.id}
+                  onClick={() => markRead(n.id)}
+                  style={{
+                    padding: '8px', borderBottom: '1px solid #eee', cursor: 'pointer',
+                    background: n.is_read ? '#f5f5f5' : 'white',
+                  }}
+                >
+                  <p style={{ margin: 0 }}>{n.content}</p>
+                  <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#888' }}>
+                    {formatBeijingTime(n.created_at)}
+                  </p>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
 
-      {/* 日历展示 */}
+      
+
+      {/* 空闲时间管理 */}
       <section
         style={{
           marginTop: '30px',
@@ -568,81 +604,74 @@ function App() {
           borderRadius: '12px',
         }}
       >
-      {/* 空闲时间管理 */}
-<section
-  style={{
-    marginTop: '30px',
-    padding: '24px',
-    border: '1px solid #888',
-    borderRadius: '12px',
-  }}
->
-  <h2>空闲时间管理</h2>
+        <h2>空闲时间管理</h2>
+        <form onSubmit={handleAddTimeSlot}>
+          <div style={{ marginBottom: '16px' }}>
+            <label>开始时间</label>
+            <input
+              type="datetime-local"
+              value={slotStart}
+              onChange={(e) => setSlotStart(e.target.value)}
+              required
+              style={{ display: 'block', padding: '10px', marginTop: '6px' }}
+            />
+          </div>
+          <div style={{ marginBottom: '16px' }}>
+            <label>结束时间</label>
+            <input
+              type="datetime-local"
+              value={slotEnd}
+              onChange={(e) => setSlotEnd(e.target.value)}
+              required
+              style={{ display: 'block', padding: '10px', marginTop: '6px' }}
+            />
+          </div>
+          <button type="submit">添加空闲时间</button>
+        </form>
 
-  <form onSubmit={handleAddTimeSlot}>
-    <div style={{ marginBottom: '16px' }}>
-      <label>开始时间</label>
-      <input
-        type="datetime-local"
-        value={slotStart}
-        onChange={(e) => setSlotStart(e.target.value)}
-        required
-        style={{ display: 'block', padding: '10px', marginTop: '6px' }}
-      />
-    </div>
+        <h3>已设置的空闲时间（{timeSlots.length}）</h3>
+        {timeSlots.length === 0 ? (
+          <p>暂时没有设置空闲时间。</p>
+        ) : (
+          timeSlots.map((slot) => (
+            <div
+              key={slot.id}
+              style={{
+                marginTop: '12px',
+                padding: '12px',
+                border: '1px solid #ccc',
+                borderRadius: '8px',
+              }}
+            >
+              <p>开始：{formatBeijingTime(slot.start_time)}</p>
+              <p>结束：{formatBeijingTime(slot.end_time)}</p>
+              <button type="button" onClick={() => handleDeleteTimeSlot(slot.id)}>
+                删除
+              </button>
+            </div>
+          ))
+        )}
+      </section>
 
-    <div style={{ marginBottom: '16px' }}>
-      <label>结束时间</label>
-      <input
-        type="datetime-local"
-        value={slotEnd}
-        onChange={(e) => setSlotEnd(e.target.value)}
-        required
-        style={{ display: 'block', padding: '10px', marginTop: '6px' }}
-      />
-    </div>
-
-    <button type="submit">添加空闲时间</button>
-  </form>
-
-  <h3>已设置的空闲时间（{timeSlots.length}）</h3>
-
-  {timeSlots.length === 0 ? (
-    <p>暂时没有设置空闲时间。</p>
-  ) : (
-    timeSlots.map((slot) => (
-      <div
-        key={slot.id}
+      {/* 日程日历 */}
+      <section
         style={{
-          marginTop: '12px',
-          padding: '12px',
-          border: '1px solid #ccc',
-          borderRadius: '8px',
+          marginTop: '30px',
+          padding: '24px',
+          border: '1px solid #888',
+          borderRadius: '12px',
         }}
       >
-        <p>开始：{formatBeijingTime(slot.start_time)}</p>
-        <p>结束：{formatBeijingTime(slot.end_time)}</p>
-
-        <button
-          type="button"
-          onClick={() => handleDeleteTimeSlot(slot.id)}
-        >
-          删除
-        </button>
-      </div>
-    ))
-  )}
-</section>
         <h2>日程日历</h2>
-<div style={{ marginBottom: '16px' }}>
-  <button
-    type="button"
-    onClick={handleAutoSchedule}
-    disabled={autoScheduling}
-  >
-    {autoScheduling ? '正在自动排程...' : '一键自动排程'}
-  </button>
-</div>
+        <div style={{ marginBottom: '16px' }}>
+          <button
+            type="button"
+            onClick={handleAutoSchedule}
+            disabled={autoScheduling}
+          >
+            {autoScheduling ? '正在自动排程...' : '一键自动排程'}
+          </button>
+        </div>
         {loading ? (
           <p>正在加载日程...</p>
         ) : (
@@ -687,10 +716,7 @@ function App() {
           borderRadius: '12px',
         }}
       >
-        <h2>
-          {editingTaskId !== null ? '编辑任务' : '新增任务'}
-        </h2>
-
+        <h2>{editingTaskId !== null ? '编辑任务' : '新增任务'}</h2>
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: '16px' }}>
             <label>任务标题</label>
@@ -708,7 +734,6 @@ function App() {
               }}
             />
           </div>
-
           <div style={{ marginBottom: '16px' }}>
             <label>任务描述</label>
             <textarea
@@ -724,7 +749,6 @@ function App() {
               }}
             />
           </div>
-
           <div style={{ marginBottom: '16px' }}>
             <label>优先级</label>
             <select
@@ -741,7 +765,6 @@ function App() {
               <option value="high">高</option>
             </select>
           </div>
-
           <div style={{ marginBottom: '16px' }}>
             <label>截止时间（选填）</label>
             <input
@@ -755,7 +778,6 @@ function App() {
               }}
             />
           </div>
-
           <div style={{ display: 'flex', gap: '12px' }}>
             <button type="submit" disabled={submitting}>
               {submitting
@@ -764,44 +786,23 @@ function App() {
                   ? '保存修改'
                   : '添加任务'}
             </button>
-
             {editingTaskId !== null && (
-              <button
-                type="button"
-                onClick={handleCancelEdit}
-              >
+              <button type="button" onClick={handleCancelEdit}>
                 取消编辑
               </button>
             )}
           </div>
         </form>
 
-        {error && (
-          <p style={{ color: 'red' }}>
-            {error}
-          </p>
-        )}
-
-        {message && (
-          <p style={{ color: 'green' }}>
-            {message}
-          </p>
-        )}
+        {error && <p style={{ color: 'red' }}>{error}</p>}
+        {message && <p style={{ color: 'green' }}>{message}</p>}
       </section>
 
       {/* 任务列表 */}
       <section style={{ marginTop: '30px' }}>
-        <h2>
-          任务列表（{tasks.length}）
-        </h2>
-
-        {loading && (
-          <p>正在加载任务...</p>
-        )}
-
-        {!loading && tasks.length === 0 && (
-          <p>目前还没有任务。</p>
-        )}
+        <h2>任务列表（{tasks.length}）</h2>
+        {loading && <p>正在加载任务...</p>}
+        {!loading && tasks.length === 0 && <p>目前还没有任务。</p>}
 
         {tasks.map((task) => (
           <div
@@ -813,45 +814,23 @@ function App() {
               borderRadius: '12px',
             }}
           >
-            <h3
-              style={{
-                textDecoration:
-                  task.status === 'completed'
-                    ? 'line-through'
-                    : 'none',
-              }}
-            >
+            <h3 style={{
+              textDecoration: task.status === 'completed' ? 'line-through' : 'none',
+            }}>
               {task.title}
             </h3>
-
-            <p>
-              {task.description || '暂无描述'}
-            </p>
-
+            <p>{task.description || '暂无描述'}</p>
             <p>
               优先级：
-              {task.priority === 'high'
-                ? '高'
-                : task.priority === 'medium'
-                  ? '中'
-                  : '低'}
+              {task.priority === 'high' ? '高' : task.priority === 'medium' ? '中' : '低'}
             </p>
-
             <p>
-              状态：
-              {task.status === 'completed'
-                ? '已完成'
-                : '待完成'}
+              状态：{task.status === 'completed' ? '已完成' : '待完成'}
             </p>
-
             <p>
-              截止时间：
-              {task.due_date
-                ? formatBeijingTime(task.due_date)
-                : '未设置'}
+              截止时间：{task.due_date ? formatBeijingTime(task.due_date) : '未设置'}
             </p>
 
-            {/* 任务操作按钮 */}
             <div
               style={{
                 display: 'flex',
@@ -860,20 +839,23 @@ function App() {
                 flexWrap: 'wrap',
               }}
             >
-              <button
-                onClick={() => handleEdit(task)}
-              >
-                编辑
+              <button onClick={() => handleEdit(task)}>编辑</button>
+              <button onClick={() => handleToggleComplete(task)}>
+                {task.status === 'completed' ? '恢复任务' : '标记完成'}
               </button>
-
               <button
-                onClick={() => handleToggleComplete(task)}
+                onClick={() => { setReminderTaskId(task.id); setReminderTime('') }}
+                style={{
+                  backgroundColor: '#ffc107',
+                  color: 'black',
+                  border: 'none',
+                  padding: '8px 16px',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                }}
               >
-                {task.status === 'completed'
-                  ? '恢复任务'
-                  : '标记完成'}
+                🔔 提醒
               </button>
-
               <button
                 onClick={() => handleDelete(task.id)}
                 style={{
@@ -891,6 +873,43 @@ function App() {
           </div>
         ))}
       </section>
+
+      {/* 设置提醒弹窗 */}
+      {reminderTaskId !== null && (
+        <div style={{
+          position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+          background: 'white', border: '1px solid #888', borderRadius: '8px',
+          padding: '24px', zIndex: 100, boxShadow: '0 4px 16px rgba(0,0,0,0.3)',
+          minWidth: '300px',
+        }}>
+          <h3 style={{ marginTop: 0 }}>设置提醒</h3>
+          <p style={{ fontSize: '14px', color: '#666' }}>
+            任务 ID：{reminderTaskId}
+          </p>
+          <input
+            type="datetime-local"
+            value={reminderTime}
+            onChange={(e) => setReminderTime(e.target.value)}
+            style={{ display: 'block', width: '100%', padding: '8px', margin: '12px 0', boxSizing: 'border-box' }}
+          />
+          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+            <button onClick={() => setReminderTaskId(null)}>取消</button>
+            <button
+              onClick={() => handleCreateReminder(reminderTaskId)}
+              style={{
+                backgroundColor: '#007bff',
+                color: 'white',
+                border: 'none',
+                padding: '6px 16px',
+                borderRadius: '4px',
+                cursor: 'pointer',
+              }}
+            >
+              确定
+            </button>
+          </div>
+        </div>
+      )}
     </main>
   )
 }

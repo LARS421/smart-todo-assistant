@@ -44,6 +44,13 @@ class Reminder(Base):
         nullable=False
     )
 
+    # 该任务是否已经发过逾期提醒（避免重复刷）
+    overdue_reminded: Mapped[bool] = mapped_column(
+    default=False,
+    nullable=False
+)
+
+
     # 创建时间
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
