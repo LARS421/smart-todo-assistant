@@ -1,4 +1,3 @@
-
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -47,12 +46,8 @@ class TaskBase(BaseModel):
 
 
 class TaskCreate(TaskBase):
-    """创建任务时使用的数据模型"""
-
-    user_id: int = Field(
-        ...,
-        description="所属用户 ID"
-    )
+    """创建任务时使用的数据模型（所属用户由登录态注入，无需客户端传入）"""
+    pass
 
 
 class TaskUpdate(BaseModel):

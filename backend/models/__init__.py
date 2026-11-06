@@ -1,4 +1,4 @@
-
+from models.auth_session import AuthSession
 from models.user import User
 from models.user_preference import UserPreference
 from models.task_category import TaskCategory

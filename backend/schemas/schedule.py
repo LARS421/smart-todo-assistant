@@ -1,4 +1,3 @@
-
 from datetime import datetime
 
 from pydantic import (
@@ -82,9 +81,7 @@ class ScheduleResponse(ScheduleBase):
 
 
 class AutoScheduleRequest(BaseModel):
-    """自动排程请求"""
-
-    user_id: int
+    """自动排程请求（所属用户由登录态注入）"""
 
     duration_minutes: int = Field(
         default=60,

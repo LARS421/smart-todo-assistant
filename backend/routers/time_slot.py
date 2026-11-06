@@ -1,11 +1,12 @@
-
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from database.connection import get_db
+from deps.auth import get_current_user
 from models.time_slot import TimeSlot
+from models.user import User
 from schemas.time_slot import (
     TimeSlotCreate,
     TimeSlotUpdate,
@@ -24,7 +25,7 @@ def to_db_beijing_time(value: datetime) -> datetime:
     return normalize_beijing_time(value).replace(tzinfo=None)
 
 
-# 检查空闲时间是否与已有时间段重叠
+# 检查空闲时间是否与已有时间段重叠（只在该用户自己的时间段内比较）
 def check_time_slot_conflict(
     user_id: int,
     start_time: datetime,
@@ -60,10 +61,12 @@ def check_time_slot_conflict(
 # 创建空闲时间段
 @router.post("/", response_model=TimeSlotResponse, status_code=201)
 def create_time_slot(
-    user_id: int,
     slot_data: TimeSlotCreate,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    user_id = current_user.id
+
     start_time = to_db_beijing_time(slot_data.start_time)
     end_time = to_db_beijing_time(slot_data.end_time)
 
@@ -93,14 +96,14 @@ def create_time_slot(
     return time_slot
 
 
-# 查询用户的全部空闲时间段
+# 查询当前登录用户的全部空闲时间段
 @router.get("/", response_model=list[TimeSlotResponse])
 def get_time_slots(
-    user_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     return db.query(TimeSlot).filter(
-        TimeSlot.user_id == user_id
+        TimeSlot.user_id == current_user.id
     ).order_by(
         TimeSlot.start_time.asc()
     ).all()
@@ -110,12 +113,12 @@ def get_time_slots(
 @router.get("/{slot_id}", response_model=TimeSlotResponse)
 def get_time_slot(
     slot_id: int,
-    user_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     time_slot = db.query(TimeSlot).filter(
         TimeSlot.id == slot_id,
-        TimeSlot.user_id == user_id
+        TimeSlot.user_id == current_user.id
     ).first()
 
     if not time_slot:
@@ -131,10 +134,12 @@ def get_time_slot(
 @router.put("/{slot_id}", response_model=TimeSlotResponse)
 def update_time_slot(
     slot_id: int,
-    user_id: int,
     slot_data: TimeSlotUpdate,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    user_id = current_user.id
+
     time_slot = db.query(TimeSlot).filter(
         TimeSlot.id == slot_id,
         TimeSlot.user_id == user_id
@@ -147,6 +152,9 @@ def update_time_slot(
         )
 
     update_data = slot_data.model_dump(exclude_unset=True)
+
+    # 归属字段不许通过更新接口篡改
+    update_data.pop("user_id", None)
 
     # 先统一转换为数据库使用的北京时间格式
     if "start_time" in update_data and update_data["start_time"] is not None:
@@ -202,12 +210,12 @@ def update_time_slot(
 @router.delete("/{slot_id}")
 def delete_time_slot(
     slot_id: int,
-    user_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     time_slot = db.query(TimeSlot).filter(
         TimeSlot.id == slot_id,
-        TimeSlot.user_id == user_id
+        TimeSlot.user_id == current_user.id
     ).first()
 
     if not time_slot:

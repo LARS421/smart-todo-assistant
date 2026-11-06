@@ -1,12 +1,13 @@
-
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from datetime import datetime, timedelta
 
 from database.connection import get_db
+from deps.auth import get_current_user
 from models.schedule import Schedule
 from models.task import Task
+from models.user import User
 from schemas.schedule import (
     ScheduleCreate,
     ScheduleUpdate,
@@ -45,7 +46,7 @@ def check_task_owner(task_id: int, user_id: int, db: Session):
     return task
 
 
-# 检查日程时间是否冲突
+# 检查日程时间是否冲突（只在该用户自己的日程范围内比较）
 def check_schedule_conflict(
     user_id: int,
     start_time,
@@ -85,9 +86,11 @@ def check_schedule_conflict(
 @router.post("/", response_model=ScheduleResponse, status_code=201)
 def create_schedule(
     schedule_data: ScheduleCreate,
-    user_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    user_id = current_user.id
+
     # 检查任务是否属于当前用户
     check_task_owner(schedule_data.task_id, user_id, db)
 
@@ -122,17 +125,17 @@ def create_schedule(
     return schedule
 
 
-# 查询用户的全部日程
+# 查询当前登录用户的全部日程
 @router.get("/", response_model=list[ScheduleResponse])
 def get_schedules(
-    user_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     schedules = db.query(Schedule).join(
         Task,
         Schedule.task_id == Task.id
     ).filter(
-        Task.user_id == user_id
+        Task.user_id == current_user.id
     ).order_by(
         Schedule.start_time.asc()
     ).all()
@@ -144,7 +147,7 @@ def get_schedules(
 @router.get("/{schedule_id}", response_model=ScheduleResponse)
 def get_schedule(
     schedule_id: int,
-    user_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     schedule = db.query(Schedule).join(
@@ -152,7 +155,7 @@ def get_schedule(
         Schedule.task_id == Task.id
     ).filter(
         Schedule.id == schedule_id,
-        Task.user_id == user_id
+        Task.user_id == current_user.id
     ).first()
 
     if not schedule:
@@ -169,9 +172,11 @@ def get_schedule(
 def update_schedule(
     schedule_id: int,
     schedule_data: ScheduleUpdate,
-    user_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    user_id = current_user.id
+
     schedule = db.query(Schedule).join(
         Task,
         Schedule.task_id == Task.id
@@ -259,7 +264,7 @@ def update_schedule(
 @router.delete("/{schedule_id}")
 def delete_schedule(
     schedule_id: int,
-    user_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     schedule = db.query(Schedule).join(
@@ -267,7 +272,7 @@ def delete_schedule(
         Schedule.task_id == Task.id
     ).filter(
         Schedule.id == schedule_id,
-        Task.user_id == user_id
+        Task.user_id == current_user.id
     ).first()
 
     if not schedule:
@@ -291,9 +296,10 @@ def delete_schedule(
 )
 def auto_generate_schedules(
     request: AutoScheduleRequest,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    user_id = request.user_id
+    user_id = current_user.id
     duration = request.duration_minutes
 
     # 统一将数据库中的时间转换为北京时间
