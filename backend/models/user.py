@@ -1,7 +1,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Integer, String, func
+from sqlalchemy import Boolean, DateTime, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.connection import Base
@@ -38,6 +38,20 @@ class User(Base):
     # 密码哈希值（不存储明文密码）
     password_hash: Mapped[str] = mapped_column(
         String(255),
+        nullable=False
+    )
+
+    # 是否管理员：可进入管理员界面管理其他用户
+    is_admin: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False
+    )
+
+    # 账号是否启用：False 表示被管理员禁用，无法登录
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
         nullable=False
     )
 

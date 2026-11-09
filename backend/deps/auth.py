@@ -1,3 +1,4 @@
+
 import hashlib
 from datetime import datetime, timezone
 
@@ -62,4 +63,23 @@ def get_current_user(
     if user is None:
         raise unauthorized
 
+    # 被管理员禁用的账号：立即失去访问权限
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="账号已被禁用，请联系管理员",
+        )
+
     return user
+
+
+def get_current_admin(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """要求当前用户是管理员，否则 403"""
+    if not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="需要管理员权限",
+        )
+    return current_user

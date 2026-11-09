@@ -1,3 +1,4 @@
+
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -26,6 +27,11 @@ class RegisterRequest(BaseModel):
         description="密码"
     )
 
+    is_admin: bool = Field(
+        default=False,
+        description="注册身份：true=管理员，false=普通用户"
+    )
+
     @field_validator("username")
     @classmethod
     def strip_username(cls, v: str) -> str:
@@ -50,6 +56,24 @@ class LoginRequest(BaseModel):
     password: str = Field(..., description="密码")
 
 
+class ChangePasswordRequest(BaseModel):
+    """用户自助修改密码"""
+
+    current_password: str = Field(
+        ...,
+        min_length=1,
+        max_length=128,
+        description="当前密码"
+    )
+
+    new_password: str = Field(
+        ...,
+        min_length=6,
+        max_length=128,
+        description="新密码"
+    )
+
+
 class UserOut(BaseModel):
     """用户信息返回"""
 
@@ -58,6 +82,8 @@ class UserOut(BaseModel):
     id: int
     username: str
     email: str
+    is_admin: bool = False
+    is_active: bool = True
     created_at: datetime
 
 

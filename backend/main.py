@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
-from database.connection import Base, engine
+from database.connection import Base, engine, database_summary
 from routers.auth import router as auth_router
+from routers.admin import router as admin_router
+from routers.feedback import router as feedback_router
 from routers.task import router as task_router
 from routers.schedule import router as schedule_router
 from routers.time_slot import router as time_slot_router
@@ -12,6 +14,9 @@ from services.scheduler import start_scheduler, shutdown_scheduler
 import models
 
 Base.metadata.create_all(bind=engine)
+
+# 启动时打印当前使用的数据库，便于确认是否连到了云端共享库
+print(f"[数据库] 当前使用：{database_summary()}")
 
 
 @asynccontextmanager
@@ -29,6 +34,8 @@ app = FastAPI(
 )
 
 app.include_router(auth_router)
+app.include_router(admin_router)
+app.include_router(feedback_router)
 app.include_router(task_router)
 app.include_router(schedule_router)
 app.include_router(time_slot_router)

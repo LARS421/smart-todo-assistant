@@ -8,7 +8,8 @@ import type { EventClickArg } from '@fullcalendar/core'
 import { DateTime } from 'luxon'
 import './App.css'
 import AuthPage from './AuthPage'
-import { apiLogout, apiMe, getToken, request, setToken, type UserInfo } from './api'
+import AdminPage from './AdminPage'
+import { apiChangePassword, apiLogout, apiMe, apiSubmitFeedback, getToken, request, setToken, type UserInfo } from './api'
 
 // 系统统一使用北京时间
 const BEIJING_ZONE = 'Asia/Shanghai'
@@ -250,6 +251,25 @@ function App() {
   const [user, setUser] = useState<UserInfo | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
 
+  // 当前视图：主页面 / 管理员界面
+  const [view, setView] = useState<'main' | 'admin'>('main')
+
+  // 修改密码弹窗
+  const [pwdOpen, setPwdOpen] = useState(false)
+  const [oldPwd, setOldPwd] = useState('')
+  const [newPwd, setNewPwd] = useState('')
+  const [confirmPwd, setConfirmPwd] = useState('')
+  const [pwdMsg, setPwdMsg] = useState('')
+  const [pwdErr, setPwdErr] = useState('')
+  const [pwdBusy, setPwdBusy] = useState(false)
+
+  // 意见反馈弹窗
+  const [fbOpen, setFbOpen] = useState(false)
+  const [fbContent, setFbContent] = useState('')
+  const [fbMsg, setFbMsg] = useState('')
+  const [fbErr, setFbErr] = useState('')
+  const [fbBusy, setFbBusy] = useState(false)
+
   const [tasks, setTasks] = useState<Task[]>([])
   const [schedules, setSchedules] = useState<Schedule[]>([])
   const [loading, setLoading] = useState(true)
@@ -285,6 +305,10 @@ function App() {
       try {
         const u = await apiMe()
         setUser(u)
+        // 管理员只进管理后台，不进待办主页
+        if (u.is_admin) {
+          setView('admin')
+        }
       } catch {
         setToken(null)
       } finally {
@@ -660,6 +684,63 @@ function App() {
     }
     setToken(null)
     setUser(null)
+    setView('main')
+  }
+
+  async function handleChangePassword() {
+    setPwdErr('')
+    setPwdMsg('')
+    if (!oldPwd || !newPwd) {
+      setPwdErr('请填写当前密码和新密码')
+      return
+    }
+    if (newPwd.length < 6) {
+      setPwdErr('新密码至少 6 位')
+      return
+    }
+    if (newPwd !== confirmPwd) {
+      setPwdErr('两次输入的新密码不一致')
+      return
+    }
+    if (oldPwd === newPwd) {
+      setPwdErr('新密码不能与当前密码相同')
+      return
+    }
+    setPwdBusy(true)
+    try {
+      await apiChangePassword(oldPwd, newPwd)
+      setPwdMsg('密码修改成功，其他设备上的登录已失效')
+      setOldPwd('')
+      setNewPwd('')
+      setConfirmPwd('')
+    } catch (err) {
+      setPwdErr(err instanceof Error ? err.message : '修改密码失败')
+    } finally {
+      setPwdBusy(false)
+    }
+  }
+
+  async function handleSubmitFeedback() {
+    setFbErr('')
+    setFbMsg('')
+    if (!fbContent.trim()) {
+      setFbErr('请先写点内容')
+      return
+    }
+    if (fbContent.trim().length > 1000) {
+      setFbErr('反馈内容最多 1000 字')
+      return
+    }
+    setFbBusy(true)
+    try {
+      await apiSubmitFeedback(fbContent.trim())
+      setFbMsg('反馈已提交，管理员会尽快查看')
+      setFbContent('')
+    } catch (err) {
+      setFbErr(err instanceof Error ? err.message : '提交失败')
+    } finally {
+      setFbBusy(false)
+    }
   }
 
   // 登录页加载中
@@ -681,7 +762,12 @@ function App() {
         onAuth={() => {
           void (async () => {
             try {
-              setUser(await apiMe())
+              const me = await apiMe()
+              setUser(me)
+              // 管理员登录后直接进入管理后台
+              if (me.is_admin) {
+                setView('admin')
+              }
             } catch {
               // 静默
             }
@@ -715,19 +801,39 @@ function App() {
 
           <button
             type="button"
-            className="app-icon-btn"
-            onClick={() => { setBellOpen(!bellOpen); if (!bellOpen) void loadNotifications() }}
-            title="通知"
+            className="app-btn app-btn-sm"
+            onClick={() => { setPwdOpen(true); setPwdMsg(''); setPwdErr('') }}
           >
-            🔔
-            {unreadCount > 0 && <span className="app-badge">{unreadCount}</span>}
+            修改密码
           </button>
+
+          {!user.is_admin && (
+            <button
+              type="button"
+              className="app-btn app-btn-sm"
+              onClick={() => { setFbOpen(true); setFbMsg(''); setFbErr('') }}
+            >
+              意见反馈
+            </button>
+          )}
+
+          {!user.is_admin && (
+            <button
+              type="button"
+              className="app-icon-btn"
+              onClick={() => { setBellOpen(!bellOpen); if (!bellOpen) void loadNotifications() }}
+              title="通知"
+            >
+              🔔
+              {unreadCount > 0 && <span className="app-badge">{unreadCount}</span>}
+            </button>
+          )}
 
           <button type="button" className="app-btn app-btn-sm" onClick={handleLogout}>
             登出
           </button>
 
-          {bellOpen && (
+          {!user.is_admin && bellOpen && (
             <div className="app-notify">
               <div className="app-notify-head">
                 <strong style={{ fontSize: 13 }}>通知</strong>
@@ -754,7 +860,10 @@ function App() {
         </div>
       </header>
 
-      <main className="app-main">
+      {user.is_admin || view === 'admin' ? (
+        <AdminPage />
+      ) : (
+        <main className="app-main">
         <div className="app-grid">
           {/* 左栏：日历 + 任务列表 */}
           <div className="app-col">
@@ -1000,7 +1109,8 @@ function App() {
             </section>
           </div>
         </div>
-      </main>
+        </main>
+      )}
 
       {/* 设置提醒弹窗 */}
       {reminderTaskId !== null && (
@@ -1024,6 +1134,107 @@ function App() {
                 onClick={() => handleCreateReminder(reminderTaskId)}
               >
                 确定
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* 修改密码弹窗 */}
+      {pwdOpen && (
+        <div className="app-modal-mask" onClick={() => setPwdOpen(false)}>
+          <div className="app-modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="app-modal-title">修改密码</h3>
+            <p className="app-modal-sub">
+              账号：{user.username}（修改成功后其他设备上的登录会失效）
+            </p>
+
+            <div className="app-field">
+              <span className="app-label">当前密码</span>
+              <input
+                className="app-input"
+                type="password"
+                value={oldPwd}
+                onChange={(e) => setOldPwd(e.target.value)}
+                placeholder="请输入当前密码"
+              />
+            </div>
+
+            <div className="app-field">
+              <span className="app-label">新密码</span>
+              <input
+                className="app-input"
+                type="password"
+                value={newPwd}
+                onChange={(e) => setNewPwd(e.target.value)}
+                placeholder="至少 6 位"
+              />
+            </div>
+
+            <div className="app-field">
+              <span className="app-label">确认新密码</span>
+              <input
+                className="app-input"
+                type="password"
+                value={confirmPwd}
+                onChange={(e) => setConfirmPwd(e.target.value)}
+                placeholder="再输入一次新密码"
+              />
+            </div>
+
+            {pwdErr && <div className="app-alert app-alert-error">{pwdErr}</div>}
+            {pwdMsg && <div className="app-alert app-alert-ok">{pwdMsg}</div>}
+
+            <div className="app-modal-actions" style={{ marginTop: 16 }}>
+              <button type="button" className="app-btn" onClick={() => setPwdOpen(false)}>
+                关闭
+              </button>
+              <button
+                type="button"
+                className="app-btn app-btn-primary"
+                disabled={pwdBusy}
+                onClick={handleChangePassword}
+              >
+                确认修改
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 意见反馈弹窗 */}
+      {fbOpen && (
+        <div className="app-modal-mask" onClick={() => setFbOpen(false)}>
+          <div className="app-modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="app-modal-title">意见反馈</h3>
+            <p className="app-modal-sub">
+              使用中遇到问题、或者有想加的功能，都可以写在这里，管理员能在后台看到。
+            </p>
+            <textarea
+              className="app-input"
+              style={{ height: 130, padding: 12, resize: 'vertical', lineHeight: 1.6 }}
+              value={fbContent}
+              maxLength={1000}
+              onChange={(e) => setFbContent(e.target.value)}
+              placeholder="例如：希望任务列表支持按截止时间排序；某处按钮点了没反应……"
+            />
+            <p className="app-modal-sub" style={{ marginTop: 6 }}>
+              {fbContent.length}/1000
+            </p>
+
+            {fbErr && <div className="app-alert app-alert-error">{fbErr}</div>}
+            {fbMsg && <div className="app-alert app-alert-ok">{fbMsg}</div>}
+
+            <div className="app-modal-actions" style={{ marginTop: 12 }}>
+              <button type="button" className="app-btn" onClick={() => setFbOpen(false)}>
+                关闭
+              </button>
+              <button
+                type="button"
+                className="app-btn app-btn-primary"
+                disabled={fbBusy}
+                onClick={handleSubmitFeedback}
+              >
+                提交反馈
               </button>
             </div>
           </div>
