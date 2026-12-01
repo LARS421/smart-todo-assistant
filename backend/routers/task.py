@@ -1,3 +1,4 @@
+
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -8,7 +9,14 @@ from deps.auth import get_current_user
 from models.task import Task
 from models.user import User
 from models.reminder import Reminder
-from schemas.task import TaskCreate, TaskUpdate, TaskResponse
+from schemas.task import (
+    TaskCreate,
+    TaskUpdate,
+    TaskResponse,
+    TaskParseRequest,
+    TaskParseResponse,
+)
+from utils.natural_language_parser import parse_natural_language_task
 from utils.time_utils import normalize_beijing_time
 
 
@@ -18,6 +26,27 @@ router = APIRouter(
 )
 
 
+# 自然语言解析任务
+# 只负责解析，不会直接写入数据库
+@router.post(
+    "/parse",
+    response_model=TaskParseResponse
+)
+def parse_task(
+    request: TaskParseRequest
+):
+    try:
+        result = parse_natural_language_task(request.text)
+        return result
+
+    except ValueError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=str(e)
+        )
+
+
+# 转换为数据库使用的无时区北京时间
 def to_db_beijing_time(value: datetime | None) -> datetime | None:
     if value is None:
         return None
@@ -35,11 +64,14 @@ def create_task(
     db: Session = Depends(get_db)
 ):
     task_values = task_data.model_dump()
+
     # 任务归属由登录态决定，客户端无法指定
     task_values["user_id"] = current_user.id
 
     if task_values.get("due_date") is not None:
-        task_values["due_date"] = to_db_beijing_time(task_values["due_date"])
+        task_values["due_date"] = to_db_beijing_time(
+            task_values["due_date"]
+        )
 
     new_task = Task(**task_values)
     db.add(new_task)
@@ -53,7 +85,9 @@ def get_tasks(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    tasks = db.query(Task).filter(Task.user_id == current_user.id).all()
+    tasks = db.query(Task).filter(
+        Task.user_id == current_user.id
+    ).all()
     return tasks
 
 
@@ -67,8 +101,13 @@ def get_task(
         Task.id == task_id,
         Task.user_id == current_user.id
     ).first()
+
     if not task:
-        raise HTTPException(status_code=404, detail="任务不存在")
+        raise HTTPException(
+            status_code=404,
+            detail="任务不存在"
+        )
+
     return task
 
 
@@ -83,8 +122,12 @@ def update_task(
         Task.id == task_id,
         Task.user_id == current_user.id
     ).first()
+
     if not task:
-        raise HTTPException(status_code=404, detail="任务不存在")
+        raise HTTPException(
+            status_code=404,
+            detail="任务不存在"
+        )
 
     update_data = task_data.model_dump(exclude_unset=True)
 
@@ -92,7 +135,9 @@ def update_task(
     update_data.pop("user_id", None)
 
     if "due_date" in update_data and update_data["due_date"] is not None:
-        update_data["due_date"] = to_db_beijing_time(update_data["due_date"])
+        update_data["due_date"] = to_db_beijing_time(
+            update_data["due_date"]
+        )
 
     for key, value in update_data.items():
         setattr(task, key, value)
@@ -102,7 +147,10 @@ def update_task(
         db.query(Reminder).filter(
             Reminder.task_id == task.id,
             Reminder.status == "pending"
-        ).update({"status": "cancelled"}, synchronize_session=False)
+        ).update(
+            {"status": "cancelled"},
+            synchronize_session=False
+        )
 
     db.commit()
     db.refresh(task)
@@ -119,14 +167,21 @@ def delete_task(
         Task.id == task_id,
         Task.user_id == current_user.id
     ).first()
+
     if not task:
-        raise HTTPException(status_code=404, detail="任务不存在")
+        raise HTTPException(
+            status_code=404,
+            detail="任务不存在"
+        )
 
     # 把该任务的所有 pending 提醒取消掉
     db.query(Reminder).filter(
         Reminder.task_id == task.id,
         Reminder.status == "pending"
-    ).update({"status": "cancelled"}, synchronize_session=False)
+    ).update(
+        {"status": "cancelled"},
+        synchronize_session=False
+    )
 
     db.delete(task)
     db.commit()

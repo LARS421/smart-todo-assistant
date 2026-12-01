@@ -89,3 +89,31 @@ class TaskResponse(TaskBase):
     status: str
     created_at: datetime
     updated_at: datetime
+class TaskParseRequest(BaseModel):
+    """自然语言任务解析请求"""
+
+    text: str = Field(
+        ...,
+        min_length=1,
+        max_length=500,
+        description="用户输入的自然语言任务"
+    )
+
+
+class TaskParseResponse(BaseModel):
+    """自然语言任务解析结果"""
+
+    title: str = Field(
+        ...,
+        description="识别出的任务标题"
+    )
+
+    priority: str = Field(
+        default="medium",
+        description="任务优先级：low、medium、high"
+    )
+
+    due_date: datetime | None = Field(
+        default=None,
+        description="识别出的截止时间，统一使用北京时间"
+    )
