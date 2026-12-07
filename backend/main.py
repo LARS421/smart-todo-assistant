@@ -10,6 +10,7 @@ from routers.schedule import router as schedule_router
 from routers.time_slot import router as time_slot_router
 from routers.reminder import router as reminder_router
 from routers.notification import router as notification_router
+from routers.smart_schedule import router as smart_schedule_router
 from services.scheduler import start_scheduler, shutdown_scheduler
 import models
 
@@ -41,6 +42,7 @@ app.include_router(schedule_router)
 app.include_router(time_slot_router)
 app.include_router(reminder_router)
 app.include_router(notification_router)
+app.include_router(smart_schedule_router)
 
 
 @app.get("/")
@@ -51,3 +53,19 @@ def read_root():
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
+
+
+if __name__ == "__main__":
+    # 允许直接运行本文件启动服务（IDE 点运行按钮 / python main.py）
+    import os
+    import sys
+    from pathlib import Path
+
+    backend_dir = Path(__file__).resolve().parent
+    os.chdir(backend_dir)
+    if str(backend_dir) not in sys.path:
+        sys.path.insert(0, str(backend_dir))
+
+    import uvicorn
+
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
