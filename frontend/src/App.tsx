@@ -437,6 +437,7 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [autoScheduling, setAutoScheduling] = useState(false)
+  const [smartScheduling, setSmartScheduling] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
 
@@ -642,6 +643,53 @@ function App() {
       setError(err instanceof Error ? err.message : '自动排程失败')
     } finally {
       setAutoScheduling(false)
+    }
+  }
+
+  // 智能排期（成员B增量功能：偏好驱动 + 自动生成提醒）
+  async function handleSmartSchedule() {
+    setSmartScheduling(true)
+    setError('')
+    setMessage('')
+
+    try {
+      interface SmartResult {
+        message: string
+        work_window: string
+        scheduled: { title: string; start: string; end: string }[]
+        unscheduled: { title: string; reason: string }[]
+        reminder_count: number
+      }
+
+      const data = await request<SmartResult>(
+        '/api/smart-schedule/apply',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            respect_work_hours: true,
+            create_reminders: true,
+            minutes_before: 15,
+          }),
+        },
+      )
+
+      await loadSchedules()
+      const detail = data.scheduled.length
+        ? `（工作时段 ${data.work_window}，${data.scheduled.length} 项已安排，自动生成 ${data.reminder_count} 条提醒）`
+        : ''
+      setMessage(
+        (data.message || '智能排期完成！') +
+          detail +
+          (data.unscheduled.length
+            ? `；${data.unscheduled.length} 项未能安排：${data.unscheduled
+                .map((item) => item.title)
+                .join('、')}`
+            : ''),
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '智能排期失败')
+    } finally {
+      setSmartScheduling(false)
     }
   }
 
@@ -1658,14 +1706,26 @@ function App() {
                 </p>
               </div>
 
-              <button
-                className="btn btn-primary"
-                type="button"
-                onClick={() => void handleAutoSchedule()}
-                disabled={autoScheduling}
-              >
-                {autoScheduling ? '正在排程...' : '✦ 一键自动排程'}
-              </button>
+              <div className="calendar-actions">
+                <button
+                  className="btn btn-secondary"
+                  type="button"
+                  onClick={() => void handleAutoSchedule()}
+                  disabled={autoScheduling || smartScheduling}
+                >
+                  {autoScheduling ? '正在排程...' : '一键自动排程'}
+                </button>
+
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={() => void handleSmartSchedule()}
+                  disabled={autoScheduling || smartScheduling}
+                  title="按优先级、截止时间与用户偏好智能排期，并自动生成提醒"
+                >
+                  {smartScheduling ? '智能排期中...' : '✦ 智能排期'}
+                </button>
+              </div>
             </div>
 
             <div className="calendar-wrapper">
