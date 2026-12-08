@@ -975,6 +975,23 @@ function App() {
     }
   }
 
+  // 清空已读通知
+  async function clearReadNotifications() {
+    if (!window.confirm('确定清空所有已读通知吗？此操作不可恢复。')) {
+      return
+    }
+    try {
+      await request('/api/notifications/read', {
+        method: 'DELETE',
+      })
+
+      await loadNotifications()
+      await loadUnreadCount()
+    } catch {
+      // 静默处理
+    }
+  }
+
   // 登出
   async function handleLogout() {
     try {
@@ -1214,13 +1231,22 @@ function App() {
                 <div className="app-notify">
                   <div className="app-notify-head">
                     <strong style={{ fontSize: 13 }}>通知</strong>
-                    <button
-                      type="button"
-                      className="app-btn app-btn-sm"
-                      onClick={() => void markAllRead()}
-                    >
-                      全部已读
-                    </button>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="app-btn app-btn-sm"
+                        onClick={() => void markAllRead()}
+                      >
+                        全部已读
+                      </button>
+                      <button
+                        type="button"
+                        className="app-btn app-btn-sm"
+                        onClick={() => void clearReadNotifications()}
+                      >
+                        清空已读
+                      </button>
+                    </div>
                   </div>
 
                   {notifications.length === 0 ? (

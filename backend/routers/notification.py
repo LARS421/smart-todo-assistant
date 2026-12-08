@@ -66,3 +66,17 @@ def mark_all_read(
     ).update({"is_read": True})
     db.commit()
     return {"message": "全部已读"}
+
+
+@router.delete("/read")
+def delete_read_notifications(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """一键清空当前用户所有已读通知"""
+    deleted = db.query(Notification).filter(
+        Notification.user_id == current_user.id,
+        Notification.is_read == True,  # noqa: E712
+    ).delete(synchronize_session=False)
+    db.commit()
+    return {"message": "已清空已读通知", "deleted": deleted}
