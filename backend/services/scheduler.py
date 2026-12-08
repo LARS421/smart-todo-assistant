@@ -63,14 +63,25 @@ def _scan_due_reminders():
         ).all()
 
         for task in overdue_tasks:
-            # 只给有 reminder 的任务发逾期，避免无 due_date 的任务乱触发
+            # 复用提醒记录上的 overdue_reminded 作为去重标记
             reminder = db.query(Reminder).filter(
                 Reminder.task_id == task.id,
                 Reminder.overdue_reminded == False,  # noqa: E712
             ).first()
 
+            # 没设提醒的任务没有 Reminder 记录，自动补一条用于去重和承载通知。
+            # remind_at 取任务截止时间，状态直接置 sent（到期提醒已无意义），
+            # overdue_reminded 置 True，下一轮扫描就不会重复发。
             if not reminder:
-                continue
+                reminder = Reminder(
+                    task_id=task.id,
+                    remind_at=task.due_date,
+                    reminder_type="system",
+                    status="sent",
+                    overdue_reminded=True,
+                )
+                db.add(reminder)
+                db.flush()  # 拿到自增 id，供 Notification.reminder_id 使用
 
             db.add(Notification(
                 user_id=task.user_id,
