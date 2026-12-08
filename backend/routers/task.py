@@ -9,6 +9,8 @@ from deps.auth import get_current_user
 from models.task import Task
 from models.user import User
 from models.reminder import Reminder
+from models.notification import Notification
+from models.schedule import Schedule
 from schemas.task import (
     TaskCreate,
     TaskUpdate,
@@ -174,12 +176,25 @@ def delete_task(
             detail="任务不存在"
         )
 
-    # 把该任务的所有 pending 提醒取消掉
-    db.query(Reminder).filter(
-        Reminder.task_id == task.id,
-        Reminder.status == "pending"
-    ).update(
-        {"status": "cancelled"},
+    # 外键都是 RESTRICT（不级联），必须按依赖顺序手动清理子记录：
+    # 1) 通知表通过 reminder_id 引用提醒，先删通知
+    # 2) 再删该任务的所有提醒（含 sent / cancelled / 逾期自动补的）
+    # 3) 再删关联的日程
+    # 4) 最后删任务本身
+    reminder_ids = [
+        r[0] for r in db.query(Reminder.id).filter(
+            Reminder.task_id == task.id
+        ).all()
+    ]
+    if reminder_ids:
+        db.query(Notification).filter(
+            Notification.reminder_id.in_(reminder_ids)
+        ).delete(synchronize_session=False)
+
+    db.query(Reminder).filter(Reminder.task_id == task.id).delete(
+        synchronize_session=False
+    )
+    db.query(Schedule).filter(Schedule.task_id == task.id).delete(
         synchronize_session=False
     )
 
