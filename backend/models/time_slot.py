@@ -26,12 +26,12 @@ class TimeSlot(Base):
 
     # 空闲时间开始
     start_time: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        DateTime(timezone=False),
         nullable=False
     )
 
     # 空闲时间结束
     end_time: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        DateTime(timezone=False),
         nullable=False
     )

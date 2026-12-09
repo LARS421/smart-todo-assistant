@@ -7,11 +7,11 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
-    func
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.connection import Base
+from utils.time_utils import beijing_now_naive
 
 
 class Task(Base):
@@ -65,21 +65,21 @@ class Task(Base):
 
     # 截止时间
     due_date: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
+        DateTime(timezone=False),
         nullable=True
     )
 
-    # 创建时间
+    # 创建时间（北京时间，无 tzinfo）
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
+        DateTime(timezone=False),
+        default=beijing_now_naive,
         nullable=False
     )
 
-    # 更新时间
+    # 更新时间（北京时间，无 tzinfo）
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        onupdate=func.now(),
+        DateTime(timezone=False),
+        default=beijing_now_naive,
+        onupdate=beijing_now_naive,
         nullable=False
     )

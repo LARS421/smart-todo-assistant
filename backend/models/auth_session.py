@@ -1,9 +1,10 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.connection import Base
+from utils.time_utils import utc_now_naive
 
 
 class AuthSession(Base):
@@ -31,15 +32,15 @@ class AuthSession(Base):
         nullable=False
     )
 
-    # 创建时间
+    # 创建时间（UTC，无 tzinfo；仅用于会话内部）
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
+        DateTime(timezone=False),
+        default=utc_now_naive,
         nullable=False
     )
 
-    # 过期时间
+    # 过期时间（UTC，无 tzinfo）
     expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        DateTime(timezone=False),
         nullable=False
     )

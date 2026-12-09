@@ -1,10 +1,11 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.connection import Base
+from utils.time_utils import beijing_now_naive
 
 
 class Reminder(Base):
@@ -26,7 +27,7 @@ class Reminder(Base):
 
     # 提醒时间
     remind_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        DateTime(timezone=False),
         nullable=False
     )
 
@@ -46,14 +47,13 @@ class Reminder(Base):
 
     # 该任务是否已经发过逾期提醒（避免重复刷）
     overdue_reminded: Mapped[bool] = mapped_column(
-    default=False,
-    nullable=False
-)
+        default=False,
+        nullable=False
+    )
 
-
-    # 创建时间
+    # 创建时间（北京时间，无 tzinfo）
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
+        DateTime(timezone=False),
+        default=beijing_now_naive,
         nullable=False
     )

@@ -27,11 +27,6 @@ class RegisterRequest(BaseModel):
         description="密码"
     )
 
-    is_admin: bool = Field(
-        default=False,
-        description="注册身份：true=管理员，false=普通用户"
-    )
-
     @field_validator("username")
     @classmethod
     def strip_username(cls, v: str) -> str:

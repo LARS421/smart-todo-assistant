@@ -151,9 +151,13 @@ export default function AuthPage({ onAuth }: AuthPageProps) {
         setError('两次输入的密码不一致')
         return
       }
-      await apiRegister(username.trim(), email.trim(), password, role === 'admin')
-      // 注册成功后直接登录
-      const result = role === 'admin'
+      const created = await apiRegister(
+        username.trim(),
+        email.trim(),
+        password,
+      )
+      // 注册成功后直接登录；空库的第一个账号会被后端初始化为管理员。
+      const result = created.is_admin
         ? await apiLoginAdmin(username.trim(), password)
         : await apiLogin(username.trim(), password)
       setToken(result.access_token)
@@ -167,6 +171,10 @@ export default function AuthPage({ onAuth }: AuthPageProps) {
 
   function switchMode(next: 'login' | 'register') {
     setMode(next)
+    if (next === 'register') {
+      // 注册不再允许选择身份；空库第一个账号由后端决定是否初始化管理员。
+      setRole('user')
+    }
     setError('')
     setPassword('')
     setConfirm('')
@@ -185,23 +193,25 @@ export default function AuthPage({ onAuth }: AuthPageProps) {
           </p>
         </div>
 
-        {/* 用户 / 管理员 两个登录入口 */}
-        <div className="auth-tabs">
-          <button
-            type="button"
-            className={role === 'user' ? 'auth-tab auth-tab-active' : 'auth-tab'}
-            onClick={() => { setRole('user'); setError('') }}
-          >
-            用户登录
-          </button>
-          <button
-            type="button"
-            className={role === 'admin' ? 'auth-tab auth-tab-active' : 'auth-tab'}
-            onClick={() => { setRole('admin'); setError('') }}
-          >
-            管理员登录
-          </button>
-        </div>
+        {/* 用户 / 管理员 两个登录入口；注册页不选择身份 */}
+        {mode === 'login' && (
+          <div className="auth-tabs">
+            <button
+              type="button"
+              className={role === 'user' ? 'auth-tab auth-tab-active' : 'auth-tab'}
+              onClick={() => { setRole('user'); setError('') }}
+            >
+              用户登录
+            </button>
+            <button
+              type="button"
+              className={role === 'admin' ? 'auth-tab auth-tab-active' : 'auth-tab'}
+              onClick={() => { setRole('admin'); setError('') }}
+            >
+              管理员登录
+            </button>
+          </div>
+        )}
 
         <div className="auth-field">
           <label className="auth-label" htmlFor="auth-username">用户名</label>
@@ -257,32 +267,6 @@ export default function AuthPage({ onAuth }: AuthPageProps) {
           </div>
         )}
 
-        {mode === 'register' && (
-          <div className="auth-field">
-            <span className="auth-label">注册身份</span>
-            <div className="auth-role">
-              <div
-                className={role === 'user' ? 'auth-role-item auth-role-active' : 'auth-role-item'}
-                onClick={() => setRole('user')}
-                role="button"
-                tabIndex={0}
-              >
-                <strong>普通用户</strong>
-                <span>管理自己的任务与日程</span>
-              </div>
-              <div
-                className={role === 'admin' ? 'auth-role-item auth-role-active' : 'auth-role-item'}
-                onClick={() => setRole('admin')}
-                role="button"
-                tabIndex={0}
-              >
-                <strong>管理员</strong>
-                <span>管理用户与反馈</span>
-              </div>
-            </div>
-          </div>
-        )}
-
         <button className="auth-submit" type="submit" disabled={submitting}>
           {submitting
             ? '请稍候…'
@@ -313,6 +297,7 @@ export default function AuthPage({ onAuth }: AuthPageProps) {
 
         <p className="auth-hint">
           用户与管理员分开登录：管理员账号在「用户登录」会被拒绝，普通账号在「管理员登录」也会被拒绝。
+          注册只能创建普通账号；系统空库时的第一个注册账号会作为初始化管理员。
         </p>
       </form>
     </div>

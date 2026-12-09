@@ -1,10 +1,11 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.connection import Base
+from utils.time_utils import beijing_now_naive
 
 
 class Notification(Base):
@@ -45,26 +46,26 @@ class Notification(Base):
 
     # 发送时间
     sent_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
+        DateTime(timezone=False),
         nullable=True
     )
 
     # 用户是否已读（区别于 status 的"发送状态"）
     is_read: Mapped[bool] = mapped_column(
-    default=False,
-    nullable=False
-)
+        default=False,
+        nullable=False
+    )
 
     # 通知类型：due_soon（到期）、overdue（逾期）、system（系统）
     notification_type: Mapped[str] = mapped_column(
-    String(20),
-    default="system",
-    nullable=False
-)
+        String(20),
+        default="system",
+        nullable=False
+    )
 
-    # 创建时间
+    # 创建时间（北京时间，无 tzinfo）
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
+        DateTime(timezone=False),
+        default=beijing_now_naive,
         nullable=False
     )

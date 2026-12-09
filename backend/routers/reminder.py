@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from database.connection import get_db
 from deps.auth import get_current_user
+from models.notification import Notification
 from models.reminder import Reminder
 from models.task import Task
 from models.user import User
@@ -119,6 +120,12 @@ def delete_reminder(
     db: Session = Depends(get_db)
 ):
     reminder = get_own_reminder(reminder_id, current_user.id, db)
+
+    # Notification.reminder_id 是外键且没有级联删除，
+    # 必须先删通知，再删提醒（SQLite 已开启 foreign_keys）。
+    db.query(Notification).filter(
+        Notification.reminder_id == reminder.id
+    ).delete(synchronize_session=False)
 
     db.delete(reminder)
     db.commit()

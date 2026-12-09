@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from database.connection import get_db
 from deps.auth import get_current_user
+from models.notification import Notification
 from models.reminder import Reminder
 from models.schedule import Schedule
 from models.task import Task
@@ -161,6 +162,14 @@ def delete_auto_reminders(
         .all()
     )
     count = len(reminders)
+    reminder_ids = [reminder.id for reminder in reminders]
+
+    # 先删通知，避免 Notification.reminder_id 外键阻断提醒删除。
+    if reminder_ids:
+        db.query(Notification).filter(
+            Notification.reminder_id.in_(reminder_ids)
+        ).delete(synchronize_session=False)
+
     for reminder in reminders:
         db.delete(reminder)
     db.commit()

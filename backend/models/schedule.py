@@ -1,10 +1,11 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.connection import Base
+from utils.time_utils import beijing_now_naive
 
 
 class Schedule(Base):
@@ -26,13 +27,13 @@ class Schedule(Base):
 
     # 日程开始时间
     start_time: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        DateTime(timezone=False),
         nullable=False
     )
 
     # 日程结束时间
     end_time: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        DateTime(timezone=False),
         nullable=False
     )
 
@@ -43,9 +44,9 @@ class Schedule(Base):
         nullable=False
     )
 
-    # 创建时间
+    # 创建时间（北京时间，无 tzinfo）
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
+        DateTime(timezone=False),
+        default=beijing_now_naive,
         nullable=False
     )

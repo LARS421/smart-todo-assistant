@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 # backend/ 目录（database/ 的上一级）
@@ -42,6 +42,16 @@ if IS_SQLITE:
     engine_options["connect_args"] = {"check_same_thread": False}
 
 engine = create_engine(DATABASE_URL, **engine_options)
+
+if IS_SQLITE:
+    # SQLite 默认不启用外键约束，必须在每个连接上显式开启，
+    # 否则删除父记录时不会拦截，容易留下孤儿数据。
+    @event.listens_for(engine, "connect")
+    def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
 
 # 创建数据库会话工厂
 SessionLocal = sessionmaker(

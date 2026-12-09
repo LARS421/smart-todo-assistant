@@ -70,11 +70,10 @@ export function apiRegister(
   username: string,
   email: string,
   password: string,
-  isAdmin: boolean,
 ): Promise<UserInfo> {
   return request<UserInfo>('/api/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ username, email, password, is_admin: isAdmin }),
+    body: JSON.stringify({ username, email, password }),
   })
 }
 

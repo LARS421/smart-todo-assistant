@@ -11,8 +11,10 @@ from models.notification import Notification
 from models.reminder import Reminder
 from models.schedule import Schedule
 from models.task import Task
+from models.task_category import TaskCategory
 from models.time_slot import TimeSlot
 from models.user import User
+from models.user_preference import UserPreference
 from routers.auth import _hash_password
 from schemas.admin import (
     AdminUserOut,
@@ -167,6 +169,12 @@ def delete_user(
 
     task_ids = _task_ids_of_user(db, user.id)
 
+    # 外键顺序：通知 -> 提醒/日程 -> 任务 -> 用户。
+    # 通知的 reminder_id 是外键，必须先于提醒删除。
+    db.query(Notification).filter(Notification.user_id == user.id).delete(
+        synchronize_session=False
+    )
+
     if task_ids:
         db.query(Reminder).filter(Reminder.task_id.in_(task_ids)).delete(
             synchronize_session=False
@@ -175,13 +183,17 @@ def delete_user(
             synchronize_session=False
         )
 
-    db.query(Notification).filter(Notification.user_id == user.id).delete(
-        synchronize_session=False
-    )
     db.query(Feedback).filter(Feedback.user_id == user.id).delete(
         synchronize_session=False
     )
+    db.query(UserPreference).filter(UserPreference.user_id == user.id).delete(
+        synchronize_session=False
+    )
     db.query(Task).filter(Task.user_id == user.id).delete(
+        synchronize_session=False
+    )
+    # tasks.category_id 引用 task_categories，必须在删除任务之后再删分类。
+    db.query(TaskCategory).filter(TaskCategory.user_id == user.id).delete(
         synchronize_session=False
     )
     db.query(TimeSlot).filter(TimeSlot.user_id == user.id).delete(

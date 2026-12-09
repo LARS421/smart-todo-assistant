@@ -76,7 +76,7 @@ def _issue_token(db: Session, user: User) -> TokenResponse:
     status_code=status.HTTP_201_CREATED,
 )
 def register(data: RegisterRequest, db: Session = Depends(get_db)):
-    """注册账号：可自行选择注册为普通用户或管理员"""
+    """注册普通账号；仅空库的第一个账号作为初始化管理员。"""
     # 应用层友好提示；安全边界依赖数据库唯一约束
     existing = db.query(User).filter(
         (User.username == data.username) | (User.email == data.email)
@@ -91,7 +91,8 @@ def register(data: RegisterRequest, db: Session = Depends(get_db)):
         username=data.username,
         email=data.email,
         password_hash=_hash_password(data.password),
-        is_admin=bool(data.is_admin) or is_first_user,
+        # 管理员身份不允许由客户端决定；只允许空库的第一个账号作为初始化管理员。
+        is_admin=is_first_user,
         is_active=True,
     )
     db.add(user)
